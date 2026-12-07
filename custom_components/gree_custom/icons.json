@@ -56,7 +56,13 @@
         "default": "mdi:heating-coil"
       },
       "dehumidifier_fan_speed": {
-        "default": "mdi:fan"
+        "default": "mdi:fan",
+        "state": {
+          "auto": "mdi:fan-auto",
+          "low": "mdi:fan-chevron-down",
+          "medium": "mdi:fan",
+          "high": "mdi:fan-chevron-up"
+        }
       }
     },
     "binary_sensor": {
