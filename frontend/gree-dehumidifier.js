@@ -1,17 +1,16 @@
 /*
- * Gree fan speed: a row of fan speed buttons for a select entity, such as
- * the Fan Speed select of a Gree dehumidifier. The active speed is
- * highlighted.
+ * Dashboard cards for a Gree dehumidifier.
  *
- * It comes in two forms:
- * - a card feature, "custom:gree-fan-speed", to put inside another card,
- *   such as the humidifier card
- * - a card, "custom:gree-fan-speed-card", to use on its own
+ * - "custom:gree-dehumidifier-card": the humidifier card with the modes and
+ *   the fan speeds as rows of icons, like the climate card.
+ * - "custom:gree-fan-speed": a card feature with a row of fan speed buttons
+ *   for a select entity, to put inside another card.
+ * - "custom:gree-fan-speed-card": the same row as a card on its own.
  *
- * See docs/fan-speed-card.md.
+ * See docs/dehumidifier-card.md.
  */
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 
 const DEFAULT_ICONS = {
   auto: "mdi:fan-auto",
@@ -161,6 +160,10 @@ class GreeFanSpeed extends HTMLElement {
     const current = stateObj ? stateObj.state : undefined;
     const disabled = !stateObj || current === "unavailable";
 
+    // Without a select there is nothing to show, for example when the Fan
+    // Speed feature is not ticked. Take no space then.
+    this.style.display = stateObj || this._config.options ? "" : "none";
+
     const key = JSON.stringify([entityId, current, options, disabled]);
     if (key === this._rendered) {
       return;
@@ -244,6 +247,120 @@ class GreeFanSpeedCard extends GreeFanSpeed {
   }
 }
 
+class GreeDehumidifierCard extends HTMLElement {
+  constructor() {
+    super();
+    this._card = undefined;
+    this._hass = undefined;
+    this._build = 0;
+  }
+
+  static getStubConfig(hass) {
+    const entity = Object.keys((hass && hass.states) || {}).find(
+      (id) =>
+        id.startsWith("humidifier.") &&
+        hass.states[id].attributes.device_class === "dehumidifier"
+    );
+    return { type: "custom:gree-dehumidifier-card", entity: entity || "" };
+  }
+
+  setConfig(config) {
+    if (!config || !config.entity || !config.entity.startsWith("humidifier.")) {
+      throw new Error("Set entity to a humidifier entity, such as humidifier.dehumidifier");
+    }
+    this._config = config;
+    this._createCard();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._card) {
+      this._card.hass = hass;
+    }
+  }
+
+  _innerConfig() {
+    const config = this._config;
+    const features = [];
+    if (config.show_modes !== false) {
+      const modes = { type: "humidifier-modes", style: config.mode_style || "icons" };
+      if (Array.isArray(config.modes)) {
+        modes.modes = config.modes;
+      }
+      features.push(modes);
+    }
+    if (config.show_fan_speed !== false) {
+      const fan = { type: "custom:gree-fan-speed" };
+      if (config.fan_speed_entity) {
+        fan.entity = config.fan_speed_entity;
+      }
+      if (config.fan_speeds) {
+        fan.options = config.fan_speeds;
+      }
+      if (config.fan_speed_icons) {
+        fan.icons = config.fan_speed_icons;
+      }
+      features.push(fan);
+    }
+    if (config.show_toggle !== false) {
+      features.push({ type: "humidifier-toggle" });
+    }
+    if (Array.isArray(config.features)) {
+      features.push(...config.features);
+    }
+
+    const inner = { type: "humidifier", entity: config.entity, features };
+    for (const key of ["name", "show_current_as_primary", "theme"]) {
+      if (config[key] !== undefined) {
+        inner[key] = config[key];
+      }
+    }
+    return inner;
+  }
+
+  async _createCard() {
+    const build = ++this._build;
+    const helpers = await window.loadCardHelpers();
+    if (build !== this._build) {
+      return;
+    }
+    const card = await helpers.createCardElement(this._innerConfig());
+    if (build !== this._build) {
+      return;
+    }
+    // The built-in card can still be loading. It then asks to be built again.
+    card.addEventListener(
+      "ll-rebuild",
+      (event) => {
+        event.stopPropagation();
+        this._createCard();
+      },
+      { once: true }
+    );
+    if (this._hass) {
+      card.hass = this._hass;
+    }
+    this._card = card;
+    this.replaceChildren(card);
+  }
+
+  getCardSize() {
+    return this._card && typeof this._card.getCardSize === "function"
+      ? this._card.getCardSize()
+      : 7;
+  }
+
+  getGridOptions() {
+    if (this._card && typeof this._card.getGridOptions === "function") {
+      return this._card.getGridOptions();
+    }
+    return { columns: 12, rows: "auto", min_columns: 6 };
+  }
+}
+
+if (!customElements.get("gree-dehumidifier-card")) {
+  customElements.define("gree-dehumidifier-card", GreeDehumidifierCard);
+}
 if (!customElements.get("gree-fan-speed")) {
   customElements.define("gree-fan-speed", GreeFanSpeed);
 }
@@ -262,6 +379,13 @@ if (!window.customCardFeatures.some((feature) => feature.type === "gree-fan-spee
 }
 
 window.customCards = window.customCards || [];
+if (!window.customCards.some((card) => card.type === "gree-dehumidifier-card")) {
+  window.customCards.push({
+    type: "gree-dehumidifier-card",
+    name: "Gree dehumidifier",
+    description: "The humidifier card with the modes and the fan speeds as rows of icons.",
+  });
+}
 if (!window.customCards.some((card) => card.type === "gree-fan-speed-card")) {
   window.customCards.push({
     type: "gree-fan-speed-card",
@@ -270,4 +394,4 @@ if (!window.customCards.some((card) => card.type === "gree-fan-speed-card")) {
   });
 }
 
-console.info(`gree-fan-speed ${VERSION}`);
+console.info(`gree-dehumidifier ${VERSION}`);
