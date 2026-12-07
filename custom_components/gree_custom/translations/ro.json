@@ -247,7 +247,8 @@
                 "humidity_control": "Control umiditate",
                 "auxiliary_heat": "Încălzire auxiliară",
                 "compressor_running": "Compresor în funcțiune",
-                "zone": "Comutator zonă"
+                "zone": "Comutator zonă",
+                "dehumidifier_fan_speed": "Viteza ventilatorului"
             }
         },
         "device_type": {

@@ -34,14 +34,14 @@
       "macaddress": "C03937*"
     }
   ],
-  "documentation": "https://github.com/RobHofmann/HomeAssistant-GreeClimateComponent",
+  "documentation": "https://github.com/hass-gree/gree-climate",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/RobHofmann/HomeAssistant-GreeClimateComponent/issues",
+  "issue_tracker": "https://github.com/hass-gree/gree-climate/issues",
   "requirements": [
     "asyncio_dgram",
     "aiomqtt",
     "pydantic"
   ],
-  "version": "5.2.0"
+  "version": "5.1.1"
 }

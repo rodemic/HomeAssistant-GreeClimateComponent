@@ -247,7 +247,8 @@
                 "humidity_control": "Humidity Control",
                 "auxiliary_heat": "Auxiliary Heat",
                 "compressor_running": "Compressor Running",
-                "zone": "Zone Switch"
+                "zone": "Zone Switch",
+                "dehumidifier_fan_speed": "Fan Speed"
             }
         },
         "device_type": {
@@ -372,10 +373,10 @@
             "humidity_control": {
                 "name": "Humidity Control",
                 "state": {
-                    "disabled": "Disabled",
-                    "target_dry": "Normal Dry",
-                    "smart_dry": "Smart Dry",
-                    "continuous_dry": "Continuous Dry"
+                    "disabled": "Off",
+                    "target_dry": "Target humidity",
+                    "smart_dry": "Smart",
+                    "continuous_dry": "Continuous"
                 }
             },
             "dehumidifier_fan_speed": {
@@ -469,10 +470,10 @@
             "message": "Humidity Control is only available in Cool and Dry modes."
         },
         "continuous_dry_unavailable": {
-            "message": "Continuous Dry is only available in Dry mode."
+            "message": "The Continuous option of Humidity Control is only available in Dry mode."
         },
         "smart_dry_unavailable": {
-            "message": "Smart Dry is only available in Cool mode."
+            "message": "The Smart option of Humidity Control is only available in Cool mode."
         },
         "remove_vrf_controller": {
             "message": "This is a VRF controller. Delete its sub-units first, and the controller is deleted automatically."

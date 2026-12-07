@@ -94,6 +94,7 @@ from .const import (
     DEFAULT_SETPOINT_MEMORY,
     DEFAULT_SWING_HORIZONTAL_MODES,
     DEFAULT_SWING_MODES,
+    DEHUMIDIFIER_ONLY_FEATURES,
     DEVICE_TYPE_AUTO,
     DEVICE_TYPE_OPTIONS,
     DOMAIN,
@@ -692,7 +693,10 @@ def setup_device_options_schema(  # noqa: C901
             }
         )
 
-    if device.supports_property(GreeProp.OP_MODE) and has_climate:
+    # Detection, not support, for the climate options and the features below:
+    # Edit device can reuse the running device, which does not poll what the
+    # user left out.
+    if device.detects_property(GreeProp.OP_MODE) and has_climate:
         schema.update(
             {
                 probatio.Optional(
@@ -715,7 +719,7 @@ def setup_device_options_schema(  # noqa: C901
     }
     valid_fan_modes: list[str] = []
     for prop, modes in fan_mapping.items():
-        if device.supports_property(prop) and has_climate:
+        if device.detects_property(prop) and has_climate:
             valid_fan_modes.extend(modes)
 
     if valid_fan_modes:
@@ -734,7 +738,7 @@ def setup_device_options_schema(  # noqa: C901
             }
         )
 
-    if device.supports_property(GreeProp.SWING_VERTICAL) and not is_dehumidifier:
+    if device.detects_property(GreeProp.SWING_VERTICAL) and not is_dehumidifier:
         schema.update(
             {
                 probatio.Optional(
@@ -750,7 +754,7 @@ def setup_device_options_schema(  # noqa: C901
             }
         )
 
-    if device.supports_property(GreeProp.SWING_HORIZONTAL) and not is_dehumidifier:
+    if device.detects_property(GreeProp.SWING_HORIZONTAL) and not is_dehumidifier:
         schema.update(
             {
                 probatio.Optional(
@@ -772,9 +776,13 @@ def setup_device_options_schema(  # noqa: C901
     for feat, props in ATTR_FEATURES_TO_PROP_MAP.items():
         if feat in ZONE_ONLY_FEATURES and not is_zone:
             continue
+        if feat in DEHUMIDIFIER_ONLY_FEATURES and not is_dehumidifier:
+            continue
         if feat == GATTR_FEAT_HUMIDITY and is_dehumidifier:
             continue
-        if all(device.supports_property(p) for p in props):
+        # Detection, not support: Edit device can reuse the running device,
+        # which does not poll the features the user turned off.
+        if all(device.detects_property(p) for p in props):
             valid_features.append(feat)
 
     if valid_features:
@@ -806,7 +814,7 @@ def setup_device_options_schema(  # noqa: C901
     # Only for a unit that answers a half degree column: TemRec, StFahFlg,
     # Add0.5 or Add0.1. Answering is no proof of support, so it stays a choice.
     # On by default for a zone, see GreeDevice.default_half_degrees.
-    if device.supports_half_degrees:
+    if device.detects_half_degrees:
         schema.update(
             {
                 probatio.Required(
@@ -869,7 +877,7 @@ def setup_device_options_schema(  # noqa: C901
     )
 
     # On the ducted unit of a zone controller it is for all of its zones
-    if offers_setpoint_memory(device):
+    if offers_setpoint_memory(device, detected=True):
         schema.update(
             {
                 probatio.Required(

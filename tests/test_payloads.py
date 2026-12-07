@@ -5,6 +5,7 @@ a change here reaches every device.
 """
 
 from aiogree.api import (
+    _bind_ciphers,
     _create_bind_pack,
     _create_get_status_pack,
     _create_payload,
@@ -14,7 +15,7 @@ from aiogree.cipher import EncryptionVersion, get_cipher
 from aiogree.helpers import chunked, gree_extract_macs, redact_str
 import pytest
 
-MAC = "f4911e3f1ac8"
+MAC = "a1b2c3d4e5f6"
 
 
 def test_bind_pack_v1() -> None:
@@ -90,11 +91,11 @@ def test_payload_wraps_a_pack() -> None:
     ("raw", "expected_mac", "expected_controller"),
     [
         # A normal unit: both MACs are the same.
-        ("f4911e3f1ac8", "f4911e3f1ac8", "f4911e3f1ac8"),
-        ("F4911E3F1AC8", "f4911e3f1ac8", "f4911e3f1ac8"),
-        ("f4:91:1e:3f:1a:c8", "f4911e3f1ac8", "f4911e3f1ac8"),
-        ("F4-91-1E-3F-1A-C8", "f4911e3f1ac8", "f4911e3f1ac8"),
-        ("  f4911e3f1ac8  ", "f4911e3f1ac8", "f4911e3f1ac8"),
+        ("a1b2c3d4e5f6", "a1b2c3d4e5f6", "a1b2c3d4e5f6"),
+        ("A1B2C3D4E5F6", "a1b2c3d4e5f6", "a1b2c3d4e5f6"),
+        ("a1:b2:c3:d4:e5:f6", "a1b2c3d4e5f6", "a1b2c3d4e5f6"),
+        ("A1-B2-C3-D4-E5-F6", "a1b2c3d4e5f6", "a1b2c3d4e5f6"),
+        ("  a1b2c3d4e5f6  ", "a1b2c3d4e5f6", "a1b2c3d4e5f6"),
         # A VRF unit from discovery: 14 characters ending in "00".
         ("9424b8fd5ba300", "9424b8fd5ba300", "9424b8fd5ba3"),
         ("9424B8FD5BA300", "9424b8fd5ba300", "9424b8fd5ba3"),
@@ -138,3 +139,23 @@ def test_chunked_splits_and_keeps_the_rest() -> None:
 def test_chunked_on_an_empty_iterable() -> None:
     """Nothing in, nothing out."""
     assert not list(chunked([], 3))
+
+
+@pytest.mark.parametrize(
+    ("version", "fallback", "expected"),
+    [
+        (None, False, [EncryptionVersion.V1]),
+        (None, True, [EncryptionVersion.V1, EncryptionVersion.V2]),
+        (EncryptionVersion.V1, False, [EncryptionVersion.V1]),
+        (EncryptionVersion.V1, True, [EncryptionVersion.V1, EncryptionVersion.V2]),
+        (EncryptionVersion.V2, False, [EncryptionVersion.V2]),
+        (EncryptionVersion.V2, True, [EncryptionVersion.V2, EncryptionVersion.V1]),
+    ],
+)
+def test_a_bind_never_tries_one_version_twice(
+    version: EncryptionVersion | None,
+    fallback: bool,
+    expected: list[EncryptionVersion],
+) -> None:
+    """Every attempt uses the generic key, so a repeat sends the same request."""
+    assert [c.version for c in _bind_ciphers(version, fallback)] == expected

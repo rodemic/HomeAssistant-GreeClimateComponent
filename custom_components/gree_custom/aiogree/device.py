@@ -164,6 +164,10 @@ class GreeDevice:
         # choice: see default_half_degrees.
         self._half_degrees: bool | None = None
 
+        # The last raw Dwet seen in target_dry, per operation mode. See
+        # _remember_humidity_target.
+        self._humidity_targets: dict[OperationMode, int] = {}
+
         self._state = DeviceState(
             device_id=self.unique_id, capabilities=self._capabilities
         )
@@ -244,9 +248,9 @@ class GreeDevice:
                 # Fetch initial information after sucessful bind
                 await self.fetch_device_info()
                 self._detect_device_type()
-                await self.fetch_device_status(first_fetch=True)
-                self._remove_unsupported_props()
+                await self._fetch_bind_status()
                 await self._detect_dehumidifier()
+                self._remove_unsupported_props()
                 return
 
         raise error
@@ -258,8 +262,12 @@ class GreeDevice:
     def _process_new_state(self, status: dict[str, str]) -> None:
         """Take a polled or pushed status, and note a frequency above 0."""
         self._state.process_new_state(status)
-        if (self._state.get(GreeProp.SENSOR_COMPRESSOR_FREQUENCY) or 0) > 0:
+        # compressor_frequency is None when the unit does not send the column,
+        # so a unit without it does not log a missing value on every poll.
+        if (self.compressor_frequency or 0) > 0:
             self._compressor_frequency_seen = True
+
+        self._learn_humidity_target(status)
 
     def _detect_device_type(self) -> None:
         """Find out what kind of device this is.
@@ -309,6 +317,14 @@ class GreeDevice:
         has_water_tank = await self._probe_water_tank()
         if choice is DeviceType.DEHUMIDIFIER or has_water_tank:
             self._device_type = DeviceType.DEHUMIDIFIER
+            # A dehumidifier leaves out Dwet in some modes and WdSpd in others.
+            # Its entity needs these whatever the features.
+            for prop in (
+                GreeProp.FEATURE_HUMIDITY_CONTROL,
+                GreeProp.FEATURE_HUMIDITY_TARGET,
+                GreeProp.FAN_SPEED,
+            ):
+                self._state.keep(prop)
 
         _LOGGER.debug("[%s] Device type: %s", self.unique_id, self._device_type)
 
@@ -459,6 +475,51 @@ class GreeDevice:
             )
             raise GreeError(f"Error getting {self._mac_addr} status") from err
 
+    async def _fetch_bind_status(self) -> None:
+        """Read the status that the prune at bind works on.
+
+        Over a transport that can deliver a late copy of an earlier reply, the
+        status is read twice. See _fetch_device_status_again.
+        """
+        await self.fetch_device_status(first_fetch=True)
+        if self.transport is not None and self.transport.repeats_replies:
+            await self._fetch_device_status_again()
+
+    async def _fetch_device_status_again(self) -> None:
+        """Read the status a second time at bind and merge it into the first read.
+
+        The Gree cloud can answer the first read with a late copy of an earlier
+        reply, such as the one column reply of the column probe. The prune after
+        the bind would then drop every prop that copy left out. This read is
+        merged into the first, so a prop is only dropped when both reads miss
+        it. See docs/protocol.md, section Cloud.
+
+        A failure here is not an error: the bind goes on with the first read
+        only, as it did without this read. So it is logged at debug level.
+        """
+        try:
+            result = await self._api.query_props(
+                [prop.value for prop in self._state.polled_properties],
+                len(self._state.polled_properties),
+                error_as_missing=True,
+            )
+        except (GreeConnectionError, GreeProtocolError) as err:
+            _LOGGER.debug(
+                "[%s:%s] Second status read failed, using the first read only: %s",
+                self.unique_id,
+                self.transport,
+                err,
+            )
+            return
+
+        _LOGGER.debug(
+            "[%s:%s] Got device status again: %s",
+            self.unique_id,
+            self.transport,
+            result.prop_values,
+        )
+        self._process_new_state(result.prop_values)
+
     async def push_device_status(self) -> None:
         """Send the new local device state to the device and updates local state if successfull."""
 
@@ -478,9 +539,13 @@ class GreeDevice:
             return
 
         # Theoretically, the device saves the beeper value when the property is sent with others,
-        # however remote commands overwrite the value to enable the beeper, so here we force our state
-        self._state.set(GreeProp.BEEPER, 0 if self._beeper else 1)
-        self._state.set(GreeProp.BEEPER_NEW, 1 if self._beeper else 0)
+        # however remote commands overwrite the value to enable the beeper, so here we force our state.
+        # Only with the beeper feature: some units do not answer a command
+        # that holds these columns (issue 633).
+        if self.supports_property(GreeProp.BEEPER):
+            self._state.set(GreeProp.BEEPER, 0 if self._beeper else 1)
+        if self.supports_property(GreeProp.BEEPER_NEW):
+            self._state.set(GreeProp.BEEPER_NEW, 1 if self._beeper else 0)
 
         try:
             sent = dict(self._state.pending)
@@ -599,6 +664,11 @@ class GreeDevice:
             self._state.remove(GreeProp.FEATURE_HUMIDITY_CONTROL)
             self._state.remove(GreeProp.FEATURE_HUMIDITY_TARGET)
 
+        # Last, so detection is done on the full poll list. Some units do not
+        # answer a command that holds certain columns (issue 633), so a column
+        # that no configured feature needs is neither polled nor written.
+        self._state.apply_capabilities()
+
     def gather_diagnostics(self) -> dict[str, Any]:
         """Return diagnostic info for the device."""
         data: dict[str, Any] = {}
@@ -668,6 +738,20 @@ class GreeDevice:
         # We consider a property as unsupported if it is not present in the raw state list
         # This assumes that the full state is fetched at least once before this method is called
         return self._state.supports(property)
+
+    def detects_property(self, property: GreeProp) -> bool:
+        """Return True if the device answered the property at bind.
+
+        Unlike supports_property(), this ignores the capabilities. The options
+        form uses it, so a feature the user turned off is still offered.
+        """
+        if (
+            property is GreeProp.FEAT_TURBO_MODE
+            and self._device_type is DeviceType.ZONE_CONTROLLER
+        ):
+            return self._state.detects(GreeProp.FAN_SPEED)
+
+        return self._state.detects(property)
 
     async def check_fw_updates(self) -> tuple[bool, FirmwareInfoResponse | None]:
         """Check for device updates. Returns the latest firmware info if possible."""
@@ -1141,6 +1225,25 @@ class GreeDevice:
         return self._target_temp_prop is not None and bool(self._half_degree_props())
 
     @property
+    def detects_half_degrees(self) -> bool:
+        """Return True if the unit answered a column for half degrees at bind.
+
+        Unlike supports_half_degrees, this ignores the capabilities. The
+        options form uses it: with the option off, Add0.5 and Add0.1 are not
+        polled, and the user must still be able to turn the option on.
+        """
+        return self._target_temp_prop is not None and (
+            self._target_temp_bit_prop is not None
+            or any(
+                self.detects_property(prop)
+                for prop in (
+                    GreeProp.TARGET_TEMPERATURE_HALF_C,
+                    GreeProp.TARGET_TEMPERATURE_TENTHS_C,
+                )
+            )
+        )
+
+    @property
     def half_degrees(self) -> bool:
         """Return True if half degrees Celsius are used.
 
@@ -1335,10 +1438,13 @@ class GreeDevice:
         ):
             raise GreeSleepUnavailable("Sleep is only available in Cool and Heat")
 
-        # Mirror the remote/app functionality
+        # Mirror the remote/app functionality. Only for a feature the device
+        # supports, so no column outside the configured features is sent.
         if mode is not SleepMode.disabled:
-            self.set_feature_energy_saving(False)
-            self.set_feature_smart_heat(False)
+            if self.supports_property(GreeProp.FEAT_ENERGY_SAVING):
+                self.set_feature_energy_saving(False)
+            if self.supports_property(GreeProp.FEAT_SMART_HEAT_8C):
+                self.set_feature_smart_heat(False)
 
         self._state.update(
             {
@@ -1446,10 +1552,13 @@ class GreeDevice:
                 "Smart Heat mode is only available under Heat mode"
             )
 
-        # Mirror physical behaviour
+        # Mirror physical behaviour. Only for a feature the device supports,
+        # so no column outside the configured features is sent.
         if value:
-            self.set_feature_sleep(SleepMode.disabled)
-            self.set_feature_energy_saving(False)
+            if self.supports_property(GreeProp.FEAT_SLEEP_MODE):
+                self.set_feature_sleep(SleepMode.disabled)
+            if self.supports_property(GreeProp.FEAT_ENERGY_SAVING):
+                self.set_feature_energy_saving(False)
 
         self._state.set_bool(GreeProp.FEAT_SMART_HEAT_8C, value)
 
@@ -1471,10 +1580,13 @@ class GreeDevice:
                 "Energy saving is only available under Cool mode."
             )
 
-        # Mirror the remote/app functionality
+        # Mirror the remote/app functionality. Only for a feature the device
+        # supports, so no column outside the configured features is sent.
         if value:
-            self.set_feature_sleep(SleepMode.disabled)
-            self.set_feature_smart_heat(False)
+            if self.supports_property(GreeProp.FEAT_SLEEP_MODE):
+                self.set_feature_sleep(SleepMode.disabled)
+            if self.supports_property(GreeProp.FEAT_SMART_HEAT_8C):
+                self.set_feature_smart_heat(False)
 
         self._state.set_bool(GreeProp.FEAT_ENERGY_SAVING, value)
 
@@ -1550,25 +1662,23 @@ class GreeDevice:
                 "Continuous Dry is only available in Dry operation mode"
             )
 
+        # Sending the same mode again would reset Dwet to the lowest value and
+        # lose the target of the user. Restore Entities does this at each start.
+        if mode is self.feature_humidity_control:
+            return
+
         match mode:
             case HumidityControlMode.disabled:
                 target = 0
 
             case HumidityControlMode.target_dry:
-                if self.operation_mode == OperationMode.cool:
-                    target = gree_get_target_humidity_prop_from_p(
-                        MIN_HUM_COOL_P, MIN_HUM_COOL_P, MAX_HUM_COOL_P
-                    )
-                else:
-                    target = gree_get_target_humidity_prop_from_p(
-                        MIN_HUM_DRY_P, MIN_HUM_DRY_P, MAX_HUM_DRY_P
-                    )
+                target = self._recall_humidity_target()
 
-            case HumidityControlMode.smart_dry:
-                target = 3  # It's possible the device ignores this value in this mode
-
-            case HumidityControlMode.continuous_dry:
-                target = 3  # It's possible the device ignores this value in this mode
+            case HumidityControlMode.smart_dry | HumidityControlMode.continuous_dry:
+                # The Gree app sends the lowest target of the mode: 40 % (Dwet
+                # 5) for smart in Cool, 30 % (Dwet 3) for continuous in Dry.
+                low, high = self._humidity_target_range()
+                target = gree_get_target_humidity_prop_from_p(low, low, high)
 
         self._state.update(
             {
@@ -1608,6 +1718,60 @@ class GreeDevice:
             )
 
         self._state.set(GreeProp.FEATURE_HUMIDITY_TARGET, target)
+        self._remember_humidity_target(self.operation_mode, target)
+
+    def _humidity_target_range(self) -> tuple[int, int]:
+        """Return the lowest and highest target percentage of the current mode."""
+        if self.operation_mode == OperationMode.cool:
+            return MIN_HUM_COOL_P, MAX_HUM_COOL_P
+        return MIN_HUM_DRY_P, MAX_HUM_DRY_P
+
+    # The target humidity per mode. Turning Humidity Control off sends Dwet 0,
+    # and a mode change turns it off, so target_dry would always start at the
+    # lowest value. The integration keeps the last target of Cool and of Dry
+    # in memory, until Home Assistant restarts.
+
+    def _remember_humidity_target(self, mode: OperationMode, raw_value: int) -> None:
+        """Keep the raw Dwet of target_dry for Cool or Dry."""
+        if mode in (OperationMode.cool, OperationMode.dry):
+            self._humidity_targets[mode] = raw_value
+
+    def _learn_humidity_target(self, status: Mapping[str, Any]) -> None:
+        """Remember a target the unit reports in target_dry.
+
+        In smart and continuous Dwet is not a target of the user, so only
+        target_dry counts.
+        Values that wait to be sent or confirmed may mix two modes, so a status
+        is skipped then.
+        """
+        if (
+            GreeProp.FEATURE_HUMIDITY_TARGET not in status
+            or self._state.pending
+            or self.has_held_values
+            or self._state.get(GreeProp.FEATURE_HUMIDITY_CONTROL)
+            != HumidityControlMode.target_dry.value
+            or (raw_value := self._state.get(GreeProp.FEATURE_HUMIDITY_TARGET)) is None
+        ):
+            return
+
+        try:
+            mode = self.operation_mode
+        except ValueError:
+            # An unknown mode must not make the poll fail.
+            return
+
+        self._remember_humidity_target(mode, raw_value)
+
+    def _recall_humidity_target(self) -> int:
+        """Return the raw Dwet to send when target_dry is turned on.
+
+        That is the last target of the current mode, kept in the range of the
+        mode, or the lowest value of the mode when there is none.
+        """
+        low, high = self._humidity_target_range()
+        raw_value = self._humidity_targets.get(self.operation_mode)
+        percentage = low if raw_value is None else gree_get_target_humidity_p(raw_value)
+        return gree_get_target_humidity_prop_from_p(percentage, low, high)
 
     @property
     def water_tank_full(self) -> bool:

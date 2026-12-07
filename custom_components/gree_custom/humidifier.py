@@ -110,9 +110,11 @@ class GreeDehumidifier(GreeEntity, HumidifierEntity, RestoreEntity):  # pyright:
     @override
     def action(self) -> HumidifierAction | None:
         """Return what the device is doing now."""
-        return (
-            HumidifierAction.DRYING if self.device.power_mode else HumidifierAction.OFF
-        )
+        if not self.device.power_mode:
+            return HumidifierAction.OFF
+        if self.device.dehumidifier_mode is DehumidifierMode.purify:
+            return None
+        return HumidifierAction.DRYING
 
     @property
     @override
@@ -151,7 +153,7 @@ class GreeDehumidifier(GreeEntity, HumidifierEntity, RestoreEntity):  # pyright:
             self.device.set_power_mode(last_state.state == STATE_ON)
 
             last_mode = last_state.attributes.get(ATTR_MODE)
-            if last_mode in DehumidifierMode.__members__:
+            if isinstance(last_mode, str) and last_mode in DehumidifierMode.__members__:
                 self.device.set_dehumidifier_mode(DehumidifierMode[last_mode])
 
             last_humidity = last_state.attributes.get(ATTR_HUMIDITY)

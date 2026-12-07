@@ -247,7 +247,8 @@
                 "humidity_control": "Nem Kontrolü",
                 "auxiliary_heat": "Ek Isıtıcı",
                 "compressor_running": "Kompresör Çalışıyor",
-                "zone": "Bölge Anahtarı"
+                "zone": "Bölge Anahtarı",
+                "dehumidifier_fan_speed": "Fan hızı"
             }
         },
         "device_type": {
