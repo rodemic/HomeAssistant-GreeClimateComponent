@@ -72,7 +72,7 @@ A unit is a dehumidifier when you pick **Dehumidifier** as its **Device Type** i
 | Entity | What it does |
 |---|---|
 | Dehumidifier | On and off, the target humidity from 30 to 80 % in steps of 5, and the mode: Dehumidify, Dry or Purify. The current humidity comes from the unit. The action shows Drying in Dehumidify and Dry. In Purify the unit does not remove water, so there is no action and the card shows On. |
-| Fan Speed | A select with Auto, Low, Medium and High. Created when the feature Fan Speed is ticked. A dehumidifier set up before 5.1.1 with a saved feature list needs it ticked in Reconfigure. |
+| Fan Speed | A select with Auto, Low, Medium and High. For a card with the modes and fan speeds as icons, see [dehumidifier-card.md](dehumidifier-card.md). Created when the feature Fan Speed is ticked. A dehumidifier set up before 5.1.1 with a saved feature list needs it ticked in Reconfigure. |
 | Water Tank Full | A binary sensor that is on when the tank is full. |
 
 The Indoor Humidity and Indoor Temperature sensors and the switches, such as Display Light and Health, work as on an AC unit.

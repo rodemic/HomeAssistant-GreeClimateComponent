@@ -45,6 +45,19 @@
         }
       }
     },
+    "humidifier": {
+      "dehumidifier": {
+        "state_attributes": {
+          "mode": {
+            "state": {
+              "dehumidify": "mdi:water-percent",
+              "dry": "mdi:hanger",
+              "purify": "mdi:air-purifier"
+            }
+          }
+        }
+      }
+    },
     "select": {
       "temperature_units": {
         "default": "mdi:thermometer-alert"
@@ -56,7 +69,13 @@
         "default": "mdi:heating-coil"
       },
       "dehumidifier_fan_speed": {
-        "default": "mdi:fan"
+        "default": "mdi:fan",
+        "state": {
+          "auto": "mdi:fan-auto",
+          "low": "mdi:fan-chevron-down",
+          "medium": "mdi:fan",
+          "high": "mdi:fan-chevron-up"
+        }
       }
     },
     "binary_sensor": {
